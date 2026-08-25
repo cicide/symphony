@@ -1,0 +1,251 @@
+name: ${COMPOSE_PROJECT_NAME:-symphony-local}
+
+x-symphony-image: &symphony-image
+  image: ${SYMPHONY_IMAGE:-local/symphony}:${SYMPHONY_IMAGE_TAG:-dev}
+  # Local deployments build the reviewed checkout explicitly and never pull a
+  # same-named mutable application image from a registry.
+  pull_policy: never
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      APP_UID: ${SYMPHONY_UID:-10001}
+      APP_GID: ${SYMPHONY_GID:-10001}
+
+x-bounded-logging: &bounded-logging
+  driver: local
+  options:
+    max-size: ${DOCKER_LOG_MAX_SIZE:-10m}
+    max-file: ${DOCKER_LOG_MAX_FILES:-5}
+
+x-app-security: &app-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+  cpus: ${SYMPHONY_TASK_CPUS:-1.0}
+  mem_limit: ${SYMPHONY_TASK_MEMORY_LIMIT:-1g}
+  pids_limit: 256
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17-bookworm@sha256:84560e3b9c6874893fc4e2854f5dc3e7c1a37bc9d1dfd7a8c641310ae22ba5ad}
+    pull_policy: missing
+    restart: unless-stopped
+    user: "${POSTGRES_UID:-999}:${POSTGRES_GID:-999}"
+    cpus: ${POSTGRES_CPUS:-2.0}
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-2g}
+    pids_limit: 256
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-symphony}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-symphony_bootstrap_admin}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      SYMPHONY_MIGRATION_ROLE: ${POSTGRES_MIGRATION_USER:-symphony_migrator}
+      SYMPHONY_MIGRATION_PASSWORD_FILE: /run/secrets/postgres_migration_password
+      SYMPHONY_APP_ROLE: ${POSTGRES_APP_USER:-symphony_app}
+      SYMPHONY_APP_PASSWORD_FILE: /run/secrets/postgres_app_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres-init-roles.sh:/docker-entrypoint-initdb.d/10-symphony-roles.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U "$${SYMPHONY_APP_ROLE}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,uid=${POSTGRES_UID:-999},gid=${POSTGRES_GID:-999},size=${POSTGRES_TMPFS_SIZE:-256m},mode=1777
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,uid=${POSTGRES_UID:-999},gid=${POSTGRES_GID:-999},size=32m,mode=3775
+    stop_grace_period: 30s
+    logging: *bounded-logging
+    networks:
+      - data
+
+  migrator:
+    <<: [*symphony-image, *app-security]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_FILE: /run/secrets/migration_database_url
+      DATABASE_POOL_SIZE: ${MIGRATION_DATABASE_POOL_SIZE:-2}
+      DATABASE_SSL: ${DATABASE_SSL:-false}
+      SYMPHONY_APP_ROLE: ${POSTGRES_APP_USER:-symphony_app}
+      SYMPHONY_RUNTIME_MODE: maintenance
+    command:
+      - mix
+      - run
+      - --no-start
+      - -e
+      - |
+        case SymphonyElixir.ControlPlane.Migrations.migrate() do
+          :ok -> :ok
+          {:ok, _} -> :ok
+          {:error, reason} -> raise "database migration failed: #{inspect(reason)}"
+          other -> raise "unexpected database migration result: #{inspect(other)}"
+        end
+    healthcheck:
+      disable: true
+    logging: *bounded-logging
+    networks:
+      - data
+
+  maintenance:
+    <<: [*symphony-image, *app-security]
+    profiles: [maintenance]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_FILE: /run/secrets/migration_database_url
+      DATABASE_POOL_SIZE: ${MIGRATION_DATABASE_POOL_SIZE:-2}
+      DATABASE_SSL: ${DATABASE_SSL:-false}
+      SYMPHONY_APP_ROLE: ${POSTGRES_APP_USER:-symphony_app}
+      SYMPHONY_RUNTIME_MODE: maintenance
+    command: ["sh", "-eu", "-c", "echo 'Specify an approved migration or recovery command' >&2; exit 64"]
+    healthcheck:
+      disable: true
+    logging: *bounded-logging
+    networks:
+      - data
+
+  backup:
+    image: ${POSTGRES_IMAGE:-postgres:17-bookworm@sha256:84560e3b9c6874893fc4e2854f5dc3e7c1a37bc9d1dfd7a8c641310ae22ba5ad}
+    pull_policy: missing
+    profiles: [maintenance]
+    restart: "no"
+    user: "${POSTGRES_UID:-999}:${POSTGRES_GID:-999}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-symphony}
+      PGUSER: ${POSTGRES_MIGRATION_USER:-symphony_migrator}
+      PGPASSWORD_FILE: /run/secrets/postgres_migration_password
+    entrypoint: ["/bin/sh", "/usr/local/bin/symphony-postgres-backup"]
+    command: ["help"]
+    volumes:
+      - ./docker/postgres-backup.sh:/usr/local/bin/symphony-postgres-backup:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    cpus: ${POSTGRES_TOOL_CPUS:-1.0}
+    mem_limit: ${POSTGRES_TOOL_MEMORY_LIMIT:-1g}
+    pids_limit: 128
+    logging: *bounded-logging
+    networks:
+      - data
+
+  archive-validator:
+    image: ${POSTGRES_IMAGE:-postgres:17-bookworm@sha256:84560e3b9c6874893fc4e2854f5dc3e7c1a37bc9d1dfd7a8c641310ae22ba5ad}
+    pull_policy: missing
+    profiles: [maintenance]
+    restart: "no"
+    user: "${POSTGRES_UID:-999}:${POSTGRES_GID:-999}"
+    entrypoint: ["/bin/sh", "/usr/local/bin/symphony-postgres-backup"]
+    command: ["help"]
+    volumes:
+      - ./docker/postgres-backup.sh:/usr/local/bin/symphony-postgres-backup:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    cpus: ${POSTGRES_TOOL_CPUS:-1.0}
+    mem_limit: ${POSTGRES_TOOL_MEMORY_LIMIT:-1g}
+    pids_limit: 128
+    network_mode: none
+    logging: *bounded-logging
+
+  coordinator:
+    <<: [*symphony-image, *app-security]
+    restart: unless-stopped
+    cpus: ${SYMPHONY_CPUS:-2.0}
+    mem_limit: ${SYMPHONY_MEMORY_LIMIT:-2g}
+    depends_on:
+      postgres:
+        condition: service_healthy
+        restart: true
+      migrator:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL_FILE: /run/secrets/app_database_url
+      DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
+      DATABASE_SSL: ${DATABASE_SSL:-false}
+      LINEAR_API_KEY_FILE: /run/secrets/linear_api_key
+      LINEAR_SYNC_POLL_INTERVAL_SECONDS: ${LINEAR_SYNC_POLL_INTERVAL_SECONDS:-30}
+      LINEAR_SYNC_INITIAL_DELAY_SECONDS: ${LINEAR_SYNC_INITIAL_DELAY_SECONDS:-5}
+      LINEAR_SYNC_PAGE_SIZE: ${LINEAR_SYNC_PAGE_SIZE:-50}
+      LINEAR_SYNC_MAX_PAGES: ${LINEAR_SYNC_MAX_PAGES:-10}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_INSTALLATION_ID: ${GITHUB_APP_INSTALLATION_ID:-}
+      GITHUB_APP_PRIVATE_KEY_FILE: /run/secrets/github_app_private_key
+      GITHUB_PR_POLL_INTERVAL_SECONDS: ${GITHUB_PR_POLL_INTERVAL_SECONDS:-30}
+      GITHUB_PR_INITIAL_DELAY_SECONDS: ${GITHUB_PR_INITIAL_DELAY_SECONDS:-10}
+      GITHUB_PR_POLL_BATCH_SIZE: ${GITHUB_PR_POLL_BATCH_SIZE:-10}
+      SYMPHONY_REPOSITORY_CREDENTIAL_MAX_ISSUANCES: ${SYMPHONY_REPOSITORY_CREDENTIAL_MAX_ISSUANCES:-4}
+      SYMPHONY_REPOSITORY_CREDENTIAL_WINDOW_SECONDS: ${SYMPHONY_REPOSITORY_CREDENTIAL_WINDOW_SECONDS:-3600}
+      SLACK_WEBHOOK_URL_FILE: /run/secrets/slack_webhook_url
+      SYMPHONY_RUNTIME_MODE: control_plane
+      SYMPHONY_OUTBOUND_PROVIDERS_ENABLED: ${SYMPHONY_OUTBOUND_PROVIDERS_ENABLED:-false}
+      SYMPHONY_EXPECTED_FENCING_EPOCH: ${SYMPHONY_EXPECTED_FENCING_EPOCH:?SYMPHONY_EXPECTED_FENCING_EPOCH is required}
+      SYMPHONY_HTTP_HOST: 0.0.0.0
+      SYMPHONY_OPERATOR_AUTH_ENABLED: "true"
+      SYMPHONY_OPERATOR_USERNAME: ${SYMPHONY_OPERATOR_USERNAME:-operator}
+      SYMPHONY_OPERATOR_PASSWORD_FILE: /run/secrets/operator_password
+      SYMPHONY_SECRET_KEY_BASE_FILE: /run/secrets/secret_key_base
+      SYMPHONY_CHECK_ORIGINS: ${SYMPHONY_CHECK_ORIGINS:-http://127.0.0.1:4000,http://localhost:4000}
+      SYMPHONY_COOKIE_SECURE: ${SYMPHONY_COOKIE_SECURE:-false}
+      SYMPHONY_PUBLIC_URL: ${SYMPHONY_PUBLIC_URL:-http://127.0.0.1:4000}
+      SYMPHONY_HEALTHCHECK_PATH: ${SYMPHONY_HEALTHCHECK_PATH:-/healthz}
+      SYMPHONY_LOGS_ROOT: /var/log/symphony
+      SYMPHONY_PORT: ${SYMPHONY_PORT:-4000}
+    volumes:
+      - logs:/var/log/symphony
+    ports:
+      # The raw HTTP application port is deliberately non-configurable and may
+      # never be published on a LAN/VPN interface. Remote access terminates TLS
+      # at a separately reviewed reverse proxy on this same host.
+      - "127.0.0.1:${SYMPHONY_PORT:-4000}:${SYMPHONY_PORT:-4000}"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/symphony-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    stop_grace_period: 30s
+    logging: *bounded-logging
+    networks:
+      - edge
+      - data
+
+volumes:
+  postgres_data:
+  logs:
+
+networks:
+  edge:
+    driver: bridge
+  data:
+    driver: bridge
+    internal: true

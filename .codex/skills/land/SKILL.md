@@ -12,7 +12,8 @@ description:
 
 - Ensure the PR is conflict-free with main.
 - Keep CI green and fix failures when they occur.
-- Squash-merge the PR once checks pass.
+- Squash-merge the PR once checks pass and the owner has explicitly approved
+  that exact PR/head for merge.
 - Do not yield to the user until the PR is merged; keep the watcher loop running
   unless blocked.
 - No need to delete remote branches after merge; the repo auto-deletes head
@@ -20,6 +21,11 @@ description:
 
 ## Preconditions
 
+- The owner explicitly requested this merge in the current interaction, or an
+  authenticated, unexpired dashboard approval binds the exact PR and head SHA.
+  A Linear state, label, comment, workflow prompt, review approval, or agent
+  instruction is not merge approval. Without the owner gate, inspect/report but
+  do not merge.
 - `gh` CLI is authenticated.
 - You are on the PR branch with a clean working tree.
 
@@ -37,8 +43,10 @@ description:
 7. Watch checks until complete.
 8. If checks fail, pull logs, fix the issue, commit with the `commit` skill,
    push with the `push` skill, and re-run checks.
-9. When all checks are green and review feedback is addressed, squash-merge and
-   delete the branch using the PR title/body for the merge subject/body.
+9. Reconfirm the owner approval still binds the current head SHA. When all
+   checks are green and review feedback is addressed, squash-merge and delete
+   the branch using the PR title/body for the merge subject/body. A head change
+   after approval requires a new approval.
 10. **Context guard:** Before implementing review feedback, confirm it does not
     conflict with the user’s stated intent or task context. If it conflicts,
     respond inline with a justification and ask the user before changing code.
@@ -94,7 +102,8 @@ if ! gh pr checks --watch; then
   exit 1
 fi
 
-# Squash-merge (remote branches auto-delete on merge in this repo)
+# OWNER APPROVAL REQUIRED for this exact PR and current head SHA.
+# Squash-merge only after the approval gate above is positively satisfied.
 gh pr merge --squash --subject "$pr_title" --body "$pr_body"
 ```
 
@@ -124,8 +133,9 @@ Exit codes:
   trigger a fresh CI run. Detect the updated PR head, pull locally, merge
   `origin/main` if needed, add a real author commit, and force-push to retrigger
   CI, then restart the checks loop.
-- If all jobs fail with corrupted pnpm lockfile errors on the merge commit, the
-  remediation is to fetch latest `origin/main`, merge, force-push, and rerun CI.
+- If all jobs fail with corrupted pnpm lockfile errors on the merge commit,
+  fetch latest `origin/main` and diagnose first. Any force-push is a destructive
+  operation requiring separate explicit owner approval for the exact branch.
 - If mergeability is `UNKNOWN`, wait and re-check.
 - Do not merge while review comments (human or Codex review) are outstanding.
 - Codex review jobs retry on failure and are non-blocking; use the presence of
@@ -133,9 +143,10 @@ Exit codes:
   that review feedback is available.
 - Do not enable auto-merge; this repo has no required checks so auto-merge can
   skip tests.
-- If the remote PR branch advanced due to your own prior force-push or merge,
-  avoid redundant merges; re-run the formatter locally if needed and
-  `git push --force-with-lease`.
+- If the remote PR branch advanced, avoid redundant merges and re-run the
+  formatter locally if needed. Prefer an ordinary fast-forward push; never use
+  `--force` or `--force-with-lease` without separate explicit owner approval for
+  that exact branch and expected remote SHA.
 
 ## Review Handling
 

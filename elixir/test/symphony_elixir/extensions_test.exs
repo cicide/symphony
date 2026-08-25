@@ -75,9 +75,18 @@ defmodule SymphonyElixir.ExtensionsTest do
 
   setup do
     endpoint_config = Application.get_env(:symphony_elixir, SymphonyElixirWeb.Endpoint, [])
+    runtime_mode = Application.get_env(:symphony_elixir, :runtime_mode, :legacy)
+    operator_auth = Application.get_env(:symphony_elixir, :operator_auth)
 
     on_exit(fn ->
       Application.put_env(:symphony_elixir, SymphonyElixirWeb.Endpoint, endpoint_config)
+      Application.put_env(:symphony_elixir, :runtime_mode, runtime_mode)
+
+      if is_nil(operator_auth) do
+        Application.delete_env(:symphony_elixir, :operator_auth)
+      else
+        Application.put_env(:symphony_elixir, :operator_auth, operator_auth)
+      end
     end)
 
     :ok
@@ -372,7 +381,8 @@ defmodule SymphonyElixir.ExtensionsTest do
              "error" => %{"code" => "issue_not_found", "message" => "Issue not found"}
            }
 
-    conn = post(build_conn(), "/api/v1/refresh", %{})
+    {dashboard, csrf_token} = legacy_csrf_session()
+    conn = post_legacy_refresh(dashboard, csrf_token)
 
     assert %{"queued" => true, "coalesced" => false, "operations" => ["poll", "reconcile"]} =
              json_response(conn, 202)
@@ -405,13 +415,88 @@ defmodule SymphonyElixir.ExtensionsTest do
                "error" => %{"code" => "snapshot_unavailable", "message" => "Snapshot unavailable"}
              }
 
-    assert json_response(post(build_conn(), "/api/v1/refresh", %{}), 503) ==
+    {dashboard, csrf_token} = legacy_csrf_session()
+
+    assert json_response(post_legacy_refresh(dashboard, csrf_token), 503) ==
              %{
                "error" => %{
                  "code" => "orchestrator_unavailable",
                  "message" => "Orchestrator is unavailable"
                }
              }
+  end
+
+  test "control-plane mode hides every retained observability API route before auth or parsing" do
+    Application.put_env(:symphony_elixir, :runtime_mode, :control_plane)
+
+    Application.put_env(:symphony_elixir, :operator_auth,
+      enabled: true,
+      username: "operator",
+      password: "correct horse battery staple"
+    )
+
+    start_test_endpoint(orchestrator: Module.concat(__MODULE__, :HiddenLegacyOrchestrator))
+
+    requests = [
+      Plug.Test.conn(:get, "/api/v1/state"),
+      Plug.Test.conn(:get, "/api/v1/RP-1"),
+      Plug.Test.conn(:post, "/api/v1/refresh", ~s({"malformed":))
+      |> Plug.Conn.put_req_header("content-type", "application/json")
+    ]
+
+    for request <- requests do
+      response = SymphonyElixirWeb.Endpoint.call(request, [])
+      assert response.status == 404
+      assert Jason.decode!(response.resp_body) == %{"error" => %{"code" => "not_found", "message" => "Route not found"}}
+    end
+  end
+
+  test "legacy refresh rejects simple and missing-token forms but accepts its own session token" do
+    Application.put_env(:symphony_elixir, :runtime_mode, :legacy)
+    Application.put_env(:symphony_elixir, :operator_auth, enabled: false)
+
+    snapshot = static_snapshot()
+    orchestrator_name = Module.concat(__MODULE__, :LegacyCsrfOrchestrator)
+
+    start_supervised!(
+      {StaticOrchestrator,
+       name: orchestrator_name,
+       snapshot: snapshot,
+       refresh: %{
+         queued: true,
+         coalesced: false,
+         requested_at: DateTime.utc_now(),
+         operations: ["poll"]
+       }}
+    )
+
+    start_test_endpoint(orchestrator: orchestrator_name, snapshot_timeout_ms: 50)
+
+    assert json_response(get(build_conn(), "/api/v1/state"), 200)["counts"] == %{
+             "running" => 1,
+             "retrying" => 1,
+             "blocked" => 1
+           }
+
+    assert_raise Plug.CSRFProtection.InvalidCSRFTokenError, fn ->
+      Plug.Test.conn(:post, "/api/v1/refresh", "")
+      |> Plug.Conn.put_req_header("content-type", "application/x-www-form-urlencoded")
+      |> SymphonyElixirWeb.Endpoint.call([])
+    end
+
+    {dashboard, csrf_token} = legacy_csrf_session()
+
+    assert_raise Plug.CSRFProtection.InvalidCSRFTokenError, fn ->
+      Plug.Test.conn(:post, "/api/v1/refresh", "")
+      |> Plug.Conn.put_req_header("content-type", "application/x-www-form-urlencoded")
+      |> Plug.Test.recycle_cookies(dashboard)
+      |> SymphonyElixirWeb.Endpoint.call([])
+    end
+
+    assert %{"queued" => true, "operations" => ["poll"]} =
+             dashboard
+             |> post_legacy_refresh(csrf_token)
+             |> json_response(202)
   end
 
   test "phoenix observability api preserves snapshot timeout behavior" do
@@ -576,7 +661,7 @@ defmodule SymphonyElixir.ExtensionsTest do
     assert html =~ "snapshot_unavailable"
   end
 
-  test "http server serves embedded assets, accepts form posts, and rejects invalid hosts" do
+  test "http server serves embedded assets, enforces CSRF form posts, and rejects invalid hosts" do
     spec = HttpServer.child_spec(port: 0)
     assert spec.id == HttpServer
     assert spec.start == {HttpServer, :start_link, [[port: 0]]}
@@ -620,10 +705,25 @@ defmodule SymphonyElixir.ExtensionsTest do
     assert phoenix_js.status == 200
     assert phoenix_js.body =~ "var Phoenix = (() => {"
 
-    refresh_response =
+    rejected_refresh =
       Req.post!("http://127.0.0.1:#{port}/api/v1/refresh",
         headers: [{"content-type", "application/x-www-form-urlencoded"}],
         body: ""
+      )
+
+    assert rejected_refresh.status == 403
+
+    dashboard_response = Req.get!("http://127.0.0.1:#{port}/")
+    csrf_token = csrf_token_from_html(dashboard_response.body)
+    cookie_header = response_cookie_header(dashboard_response)
+
+    refresh_response =
+      Req.post!("http://127.0.0.1:#{port}/api/v1/refresh",
+        headers: [
+          {"content-type", "application/x-www-form-urlencoded"},
+          {"cookie", cookie_header}
+        ],
+        body: URI.encode_query(%{"_csrf_token" => csrf_token})
       )
 
     assert refresh_response.status == 202
@@ -650,6 +750,35 @@ defmodule SymphonyElixir.ExtensionsTest do
 
     Application.put_env(:symphony_elixir, SymphonyElixirWeb.Endpoint, endpoint_config)
     start_supervised!({SymphonyElixirWeb.Endpoint, []})
+  end
+
+  defp legacy_csrf_session do
+    dashboard = get(build_conn(), "/")
+    {dashboard, csrf_token_from_html(dashboard.resp_body)}
+  end
+
+  defp post_legacy_refresh(dashboard, csrf_token) do
+    build_conn()
+    |> Plug.Test.recycle_cookies(dashboard)
+    |> Plug.Conn.put_req_header("content-type", "application/x-www-form-urlencoded")
+    |> post("/api/v1/refresh", URI.encode_query(%{"_csrf_token" => csrf_token}))
+  end
+
+  defp csrf_token_from_html(html) do
+    [csrf_token] =
+      Regex.run(
+        ~r/<meta name="csrf-token" content="([^"]+)"/,
+        html,
+        capture: :all_but_first
+      )
+
+    csrf_token
+  end
+
+  defp response_cookie_header(response) do
+    response
+    |> Req.Response.get_header("set-cookie")
+    |> Enum.map_join("; ", fn set_cookie -> set_cookie |> String.split(";", parts: 2) |> hd() end)
   end
 
   defp static_snapshot do

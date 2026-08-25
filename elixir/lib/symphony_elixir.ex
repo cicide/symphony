@@ -34,27 +34,64 @@ defmodule SymphonyElixir.Application do
   @spec start_runtime() :: Supervisor.on_start()
   def start_runtime do
     :ok = SymphonyElixir.LogFile.configure()
+    runtime_mode = Application.get_env(:symphony_elixir, :runtime_mode, :legacy)
 
-    children = [
-      {Phoenix.PubSub, name: SymphonyElixir.PubSub},
-      SymphonyElixir.WorkflowStore,
-      SymphonyElixir.AgentRuntimeSupervisor,
-      SymphonyElixir.HttpServer,
-      SymphonyElixir.StatusDashboard
-    ]
+    children = runtime_children(runtime_mode)
 
     Supervisor.start_link(
       children,
-      strategy: :one_for_one,
+      strategy: runtime_strategy(runtime_mode),
       name: SymphonyElixir.Supervisor
     )
   end
 
   @impl true
   def stop(_state) do
-    SymphonyElixir.StatusDashboard.render_offline_status()
+    if Application.get_env(:symphony_elixir, :runtime_mode, :legacy) == :legacy do
+      SymphonyElixir.StatusDashboard.render_offline_status()
+    end
+
     :ok
   end
+
+  defp runtime_children(:control_plane) do
+    http_options = Application.get_env(:symphony_elixir, :control_plane_http, [])
+
+    [
+      SymphonyElixir.Repo,
+      SymphonyElixir.ControlPlane.SystemStateRuntimeGuard,
+      {Phoenix.PubSub, name: SymphonyElixir.PubSub},
+      {SymphonyElixir.HttpServer, http_options},
+      SymphonyElixir.ControlPlane.ManualReservationSweeper,
+      SymphonyElixir.ControlPlane.JobLeaseSweeper,
+      SymphonyElixir.Linear.InboundPoller,
+      SymphonyElixir.GitHubApp.PullRequestPoller,
+      SymphonyElixir.Integrations.OutboxDispatcher
+    ]
+  end
+
+  defp runtime_children(:maintenance) do
+    raise ArgumentError,
+          "maintenance mode starts only the repository through an explicit Mix task; " <>
+            "the Symphony application must remain stopped"
+  end
+
+  defp runtime_children(:legacy) do
+    [
+      SymphonyElixir.Repo,
+      {Phoenix.PubSub, name: SymphonyElixir.PubSub},
+      SymphonyElixir.WorkflowStore,
+      SymphonyElixir.AgentRuntimeSupervisor,
+      SymphonyElixir.HttpServer,
+      SymphonyElixir.StatusDashboard
+    ]
+  end
+
+  # Loss of the PostgreSQL session lock must terminate every later privileged
+  # child before the guard is reacquired. Repo remains available for the guard
+  # restart; HTTP, schedulers, and provider loops are all ordered after it.
+  defp runtime_strategy(:control_plane), do: :rest_for_one
+  defp runtime_strategy(:legacy), do: :one_for_one
 
   defp start_burrito_cli do
     Task.start_link(fn ->

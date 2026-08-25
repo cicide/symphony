@@ -136,16 +136,41 @@ pre,
 .dashboard-shell {
   display: grid;
   gap: 1rem;
+  width: min(1480px, 100%);
+  margin: 0 auto;
+  padding: 2rem 1rem 3.5rem;
 }
 
 .hero-card,
 .section-card,
 .metric-card,
-.error-card {
+.error-card,
+.notice-card {
   background: var(--card);
   border: 1px solid rgba(217, 217, 227, 0.82);
   box-shadow: var(--shadow-sm);
   backdrop-filter: blur(18px);
+}
+
+.notice-card {
+  border-radius: 18px;
+  padding: 0.8rem 1rem;
+}
+
+.notice-card p {
+  margin: 0;
+}
+
+.notice-card-success {
+  background: var(--accent-soft);
+  border-color: rgba(16, 163, 127, 0.18);
+  color: var(--accent-ink);
+}
+
+.notice-card-error {
+  background: var(--danger-soft);
+  border-color: #f6d3cf;
+  color: var(--danger);
 }
 
 .hero-card {
@@ -225,6 +250,18 @@ pre,
   background: #f5f5f7;
   border-color: var(--line-strong);
   color: var(--muted);
+}
+
+.provider-status-enabled {
+  background: var(--accent-soft);
+  border-color: rgba(16, 163, 127, 0.18);
+  color: var(--accent-ink);
+}
+
+.provider-status-blocked {
+  background: var(--danger-soft);
+  border-color: rgba(183, 51, 51, 0.2);
+  color: var(--danger);
 }
 
 [data-phx-main].phx-connected .status-badge-live {
@@ -420,6 +457,252 @@ pre,
   color: var(--muted);
 }
 
+.manual-card-grid {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.message-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.message-card {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: white;
+}
+
+.message-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.message-body {
+  margin-top: 0.85rem;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card-muted);
+  font-size: 0.88rem;
+}
+
+.worker-action-form {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 12rem;
+}
+
+.worker-action-form label {
+  font-size: 0.78rem;
+}
+
+.manual-card {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: var(--page-soft);
+}
+
+.manual-card-history {
+  background: white;
+}
+
+.manual-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.manual-card-title {
+  margin: 0.3rem 0 0;
+  font-size: 1.04rem;
+  overflow-wrap: anywhere;
+}
+
+.reservation-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.7rem;
+  margin: 1rem 0 0;
+}
+
+.reservation-meta div {
+  min-width: 0;
+}
+
+.reservation-meta dt {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.reservation-meta dd {
+  margin: 0.2rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.manual-warning {
+  margin: 0.9rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #f1d8a6;
+  border-radius: 12px;
+  background: #fff7e8;
+  color: #8a5a00;
+}
+
+.handoff-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.handoff-package {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: white;
+}
+
+.handoff-package summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.handoff-package .code-panel {
+  max-height: 34rem;
+  overflow: auto;
+}
+
+.form-field {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.form-field-wide {
+  grid-column: 1 / -1;
+}
+
+.form-field label {
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.form-field input,
+.form-field textarea {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 0.62rem 0.7rem;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+
+.form-field textarea {
+  resize: vertical;
+}
+
+.form-field input:focus,
+.form-field textarea:focus {
+  border-color: var(--accent);
+  outline: 2px solid rgba(16, 163, 127, 0.16);
+}
+
+.field-help {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.safe-finish-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.safe-finish-form {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+
+.safe-finish-form label {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.coordination-message-form {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 17rem;
+}
+
+.coordination-message-form label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.coordination-message-form textarea {
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
+.message-ack-form {
+  margin-top: 0.8rem;
+}
+
+.danger-button {
+  border-color: var(--danger);
+  background: var(--danger);
+  box-shadow: 0 8px 20px rgba(180, 35, 24, 0.16);
+}
+
+.handoff-details {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.handoff-details h4,
+.handoff-list strong {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.handoff-list {
+  margin-top: 0.65rem;
+}
+
+.handoff-list ul {
+  margin: 0.3rem 0 0;
+  padding-left: 1.2rem;
+}
+
 .error-card {
   border-radius: 24px;
   padding: 1.25rem;
@@ -455,6 +738,15 @@ pre,
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .handoff-form,
+  .safe-finish-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-field-wide {
+    grid-column: auto;
+  }
 }
 
 @media (max-width: 560px) {
@@ -464,7 +756,8 @@ pre,
 
   .section-card,
   .hero-card,
-  .error-card {
+  .error-card,
+  .notice-card {
     border-radius: 20px;
     padding: 1rem;
   }

@@ -1,0 +1,29 @@
+node_modules/
+dist/
+coverage/
+
+# Runtime configuration and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+auth.json
+secrets/
+private/
+
+# Local worker, Codex, and checkout state
+.local-symphony-worker/
+.codex/
+codex-home/
+codex-profile/
+state/
+worker-state/
+workspaces/
+symphony-workspaces/
+
+# Local logs and platform metadata
+*.log
+.DS_Store

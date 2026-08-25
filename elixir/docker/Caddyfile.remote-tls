@@ -1,0 +1,25 @@
+{
+	# Certificates are owner-provided. The proxy must never enroll or renew a
+	# certificate, open a plaintext redirect listener, or expose an admin API.
+	auto_https off
+	admin off
+	persist_config off
+	servers {
+		strict_sni_host on
+		protocols h1 h2
+	}
+}
+
+https://{$SYMPHONY_TLS_HOST}:8443 {
+	tls /run/secrets/tls_certificate /run/secrets/tls_private_key
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Caddy's reverse proxy preserves Authorization, supplies trusted
+	# X-Forwarded-* values, and handles WebSocket upgrade/tunneling by default.
+	# Do not replace this with a blanket request-header allowlist.
+	reverse_proxy coordinator:{$SYMPHONY_UPSTREAM_PORT}
+}

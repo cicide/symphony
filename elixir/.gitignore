@@ -43,8 +43,15 @@ erl_crash.dump
 # Local environment and auth artifacts.
 .env
 .env.*
+!.env.example
+compose.secrets.yaml
 .secrets
 .credentials
+/private-backups/
+*.dump
+*.key
+*.p12
+*.pem
 status.txt
 .codex/original-user-prompt.txt
 

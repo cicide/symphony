@@ -26,8 +26,10 @@ description:
 1. Read session history to identify scope, intent, and rationale.
 2. Inspect the working tree and staged changes (`git status`, `git diff`,
    `git diff --staged`).
-3. Stage intended changes, including new files (`git add -A`) after confirming
-   scope.
+3. Stage only intended paths after confirming scope. Prefer explicit pathspecs
+   (`git add -- <path>...`) in a dirty tree. Use `git add -A` only when every
+   modified, deleted, and untracked path has been individually reviewed as part
+   of the requested change; never sweep user-owned unrelated work into a commit.
 4. Sanity-check newly added files; if anything looks random or likely ignored
    (build artifacts, logs, temp files), flag it to the user before committing.
 5. If staging is incomplete or includes unrelated files, fix the index or ask
