@@ -3,6 +3,7 @@ defmodule SymphonyElixir.GitHub.AgentTool do
   Provider-native GitHub REST tool exposed to Codex app-server turns.
   """
 
+  alias SymphonyElixir.ControlPlane.SystemState
   alias SymphonyElixir.GitHub.Client
 
   @github_api_tool "github_api"
@@ -59,6 +60,7 @@ defmodule SymphonyElixir.GitHub.AgentTool do
     client_opts = Keyword.take(opts, [:tracker_settings])
 
     with {:ok, method, path, params, body} <- normalize_arguments(arguments),
+         :ok <- SystemState.provider_request_allowed(),
          {:ok, %{status: status, body: response_body}} <-
            github_client.(method, path, params, body, client_opts),
          true <- is_integer(status) do

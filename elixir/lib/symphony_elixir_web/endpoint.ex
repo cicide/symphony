@@ -8,7 +8,9 @@ defmodule SymphonyElixirWeb.Endpoint do
   @session_options [
     store: :cookie,
     key: "_symphony_elixir_key",
-    signing_salt: "symphony-session"
+    signing_salt: "symphony-session",
+    http_only: true,
+    same_site: "Lax"
   ]
 
   socket("/live", Phoenix.LiveView.Socket,
@@ -17,16 +19,21 @@ defmodule SymphonyElixirWeb.Endpoint do
   )
 
   plug(Plug.RequestId)
+  plug(SymphonyElixirWeb.RuntimePath)
+  plug(SymphonyElixirWeb.LegacyApiGate)
+  plug(SymphonyElixirWeb.OperatorAuth)
+  plug(SymphonyElixirWeb.WorkerAuth)
   plug(Plug.Telemetry, event_prefix: [:phoenix, :endpoint])
 
   plug(Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
+    parsers: [:urlencoded, :json],
     pass: ["*/*"],
-    json_decoder: Jason
+    json_decoder: Jason,
+    length: 512_000
   )
 
   plug(Plug.MethodOverride)
   plug(Plug.Head)
-  plug(Plug.Session, @session_options)
+  plug(SymphonyElixirWeb.Session, @session_options)
   plug(SymphonyElixirWeb.Router)
 end

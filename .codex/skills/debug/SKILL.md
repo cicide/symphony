@@ -1,9 +1,9 @@
 ---
 name: debug
 description:
-  Investigate stuck runs and execution failures by tracing Symphony and Codex
-  logs with issue/session identifiers; use when runs stall, retry repeatedly, or
-  fail unexpectedly.
+  Investigate stuck local-control-plane or retained legacy runs by tracing the
+  correct PostgreSQL, coordinator, worker, and Codex evidence; use when runs
+  stall, retry repeatedly, or fail unexpectedly.
 ---
 
 # Debug
@@ -16,6 +16,30 @@ description:
 
 ## Log Sources
 
+First identify the runtime. This checkout defaults to the hardened local edition;
+the App Server instructions below apply only when the operator explicitly says
+the retained legacy `bin/symphony` runtime is running.
+
+Local control-plane sources, in order:
+
+- Authenticated `/control-plane` dashboard: job, run, lease, worker, approval,
+  message, outbox, and recovery projections.
+- Coordinator container logs from the exact Compose file set documented in
+  `docs/local-control-plane-runbook.md`. Keep inspection read-only; starting,
+  restarting, stopping, migrating, or changing recovery state requires explicit
+  owner approval.
+- PostgreSQL `jobs`, `runs`, `run_events`, `workers`, `outbox_events`, and
+  `system_state` rows, queried read-only and correlated by immutable UUIDs,
+  attempt number, lease fence, and global fencing epoch.
+- Native worker foreground/service output and its preserved workspace-lock and
+  attestation metadata. Never print the worker bearer, Codex profile, GitHub
+  installation token, provider environment, or secret-bearing request bodies.
+
+Do not diagnose a local run only from `log/symphony.log`; that file belongs to
+the retained legacy runtime.
+
+Retained legacy sources:
+
 - Primary runtime log: `log/symphony.log`
   - Default comes from `SymphonyElixir.LogFile` (`log/symphony.log`).
   - Includes orchestrator, agent runner, and Codex app-server lifecycle logs.
@@ -23,6 +47,10 @@ description:
   - Check these when the relevant run is older.
 
 ## Correlation Keys
+
+For the local control plane, begin with `work_items.identifier`, then retain the
+exact `job.id`, `run.id`, `run.attempt_number`, `worker.id`, lease fencing token,
+and `system_state.fencing_epoch` through the trace. For legacy mode only, use:
 
 - `issue_identifier`: human ticket key (example: `MT-625`)
 - `issue_id`: Linear UUID (stable internal ID)
@@ -33,12 +61,15 @@ them as your join keys during debugging.
 
 ## Quick Triage (Stuck Run)
 
-1. Confirm scheduler/worker symptoms for the ticket.
-2. Find recent lines for the ticket (`issue_identifier` first).
-3. Extract `session_id` from matching lines.
-4. Trace that `session_id` across start, stream, completion/failure, and stall
+1. Confirm which runtime is active. For the local edition, inspect the dashboard
+   and PostgreSQL-backed run/lease/outbox state before reading logs. For the
+   retained legacy runtime, use the log sequence below.
+2. Confirm scheduler/worker symptoms for the ticket.
+3. Find recent lines for the ticket (`issue_identifier` first).
+4. Extract `session_id` from matching legacy lines.
+5. Trace that `session_id` across start, stream, completion/failure, and stall
    handling logs.
-5. Decide class of failure: timeout/stall, app-server startup failure, turn
+6. Decide class of failure: timeout/stall, app-server startup failure, turn
    failure, or orchestrator retry loop.
 
 ## Commands

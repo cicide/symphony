@@ -32,7 +32,9 @@ description:
 4. If push is not clean/rejected:
    - If the failure is a non-fast-forward or sync problem, run the `pull`
      skill to merge `origin/main`, resolve conflicts, and rerun validation.
-   - Push again; use `--force-with-lease` only when history was rewritten.
+   - Push again normally. Rewritten history does not itself authorize a force
+     push; `--force-with-lease` is a destructive operation and requires separate
+     explicit owner approval for the exact branch and expected remote SHA.
    - If the failure is due to auth, permissions, or workflow restrictions on
      the configured remote, stop and surface the exact error instead of
      rewriting remotes or switching protocols as a workaround.
@@ -74,7 +76,8 @@ git push -u origin HEAD
 # If the configured remote rejects the push for auth, permissions, or workflow
 # restrictions, stop and surface the exact error.
 
-# Only if history was rewritten locally:
+# OWNER APPROVAL REQUIRED for this exact branch and expected remote SHA.
+# Only after that separate destructive-operation approval:
 git push --force-with-lease origin HEAD
 
 # Ensure a PR exists (create only if missing)
@@ -110,7 +113,9 @@ gh pr view --json url -q .url
 
 ## Notes
 
-- Do not use `--force`; only use `--force-with-lease` as the last resort.
+- Do not use `--force`. `--force-with-lease` is not an automatic last resort;
+  use it only after separate explicit owner approval for the exact branch and
+  expected remote SHA.
 - Distinguish sync problems from remote auth/permission problems:
   - Use the `pull` skill for non-fast-forward or stale-branch issues.
   - Surface auth, permissions, or workflow restrictions directly instead of

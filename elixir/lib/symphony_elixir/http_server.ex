@@ -18,9 +18,9 @@ defmodule SymphonyElixir.HttpServer do
 
   @spec start_link(keyword()) :: GenServer.on_start() | :ignore
   def start_link(opts \\ []) do
-    case Keyword.get(opts, :port, Config.server_port()) do
+    case Keyword.get(opts, :port, default_port()) do
       port when is_integer(port) and port >= 0 ->
-        host = Keyword.get(opts, :host, Config.settings!().server.host)
+        host = Keyword.get(opts, :host, default_host())
         orchestrator = Keyword.get(opts, :orchestrator, Orchestrator)
         snapshot_timeout_ms = Keyword.get(opts, :snapshot_timeout_ms, 15_000)
 
@@ -31,7 +31,7 @@ defmodule SymphonyElixir.HttpServer do
             url: [host: normalize_host(host)],
             orchestrator: orchestrator,
             snapshot_timeout_ms: snapshot_timeout_ms,
-            secret_key_base: secret_key_base()
+            secret_key_base: configured_secret_key_base()
           ]
 
           endpoint_config =
@@ -84,5 +84,31 @@ defmodule SymphonyElixir.HttpServer do
 
   defp secret_key_base do
     Base.encode64(:crypto.strong_rand_bytes(@secret_key_bytes), padding: false)
+  end
+
+  defp configured_secret_key_base do
+    :symphony_elixir
+    |> Application.get_env(Endpoint, [])
+    |> Keyword.get(:secret_key_base, secret_key_base())
+  end
+
+  defp default_port do
+    if Application.get_env(:symphony_elixir, :runtime_mode, :legacy) == :control_plane do
+      :symphony_elixir
+      |> Application.get_env(:control_plane_http, [])
+      |> Keyword.get(:port, 4000)
+    else
+      Config.server_port()
+    end
+  end
+
+  defp default_host do
+    if Application.get_env(:symphony_elixir, :runtime_mode, :legacy) == :control_plane do
+      :symphony_elixir
+      |> Application.get_env(:control_plane_http, [])
+      |> Keyword.get(:host, "127.0.0.1")
+    else
+      Config.settings!().server.host
+    end
   end
 end

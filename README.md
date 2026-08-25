@@ -1,5 +1,16 @@
 # Symphony
 
+> [!IMPORTANT]
+> This checkout contains a local, PostgreSQL-backed multi-machine control-plane
+> derivative for the RoutePlanner pilot. Start with the
+> [architecture decision](docs/local-control-plane.md), the
+> [Docker/operations runbook](docs/local-control-plane-runbook.md), and the
+> [native worker guide](worker/README.md). The upstream preview instructions
+> below describe the retained legacy mode, not the hardened local deployment.
+> The local implementation is not a live RoutePlanner deployment until its
+> owner-approved secrets, Windows containment preflight, protected branch, and
+> isolated required CI check are in place.
+
 Symphony turns project work into isolated, autonomous implementation runs, allowing teams to manage
 work instead of supervising coding agents.
 

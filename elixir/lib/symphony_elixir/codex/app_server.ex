@@ -6,6 +6,29 @@ defmodule SymphonyElixir.Codex.AppServer do
   require Logger
   alias SymphonyElixir.{Codex.DynamicTool, Config, PathSafety, SSH}
 
+  # Coordinator-only credentials must never cross the Codex process boundary,
+  # even when a tracker adapter does not know about them. Production runs the
+  # privileged control plane separately from workers; this remains a
+  # defense-in-depth guard for the legacy local runtime.
+  @coordinator_secret_environment_names [
+    "DATABASE_URL",
+    "DATABASE_URL_FILE",
+    "POSTGRES_PASSWORD",
+    "POSTGRES_PASSWORD_FILE",
+    "GITHUB_APP_PRIVATE_KEY",
+    "GITHUB_APP_PRIVATE_KEY_FILE",
+    "LINEAR_API_KEY",
+    "LINEAR_API_KEY_FILE",
+    "SLACK_WEBHOOK_URL",
+    "SLACK_WEBHOOK_URL_FILE",
+    "SYMPHONY_OPERATOR_PASSWORD",
+    "SYMPHONY_OPERATOR_PASSWORD_FILE",
+    "SYMPHONY_SECRET_KEY_BASE",
+    "SYMPHONY_SECRET_KEY_BASE_FILE",
+    "SYMPHONY_WORKER_TOKEN",
+    "SYMPHONY_WORKER_TOKEN_FILE"
+  ]
+
   @initialize_id 1
   @thread_start_id 2
   @turn_start_id 3
@@ -238,16 +261,24 @@ defmodule SymphonyElixir.Codex.AppServer do
   end
 
   defp tracker_secret_port_env(dynamic_tool_binding) do
-    dynamic_tool_binding.secret_environment_names
-    |> valid_environment_names()
+    dynamic_tool_binding
+    |> secret_environment_names()
     |> Enum.map(fn name -> {String.to_charlist(name), false} end)
   end
 
   defp tracker_secret_unset_command(dynamic_tool_binding) do
-    case dynamic_tool_binding.secret_environment_names |> valid_environment_names() do
+    case secret_environment_names(dynamic_tool_binding) do
       [] -> nil
       names -> "unset " <> Enum.join(names, " ")
     end
+  end
+
+  defp secret_environment_names(dynamic_tool_binding) do
+    dynamic_tool_binding.secret_environment_names
+    |> Kernel.++(@coordinator_secret_environment_names)
+    |> Kernel.++(Application.get_env(:symphony_elixir, :coordinator_secret_environment_names, []))
+    |> valid_environment_names()
+    |> Enum.uniq()
   end
 
   defp valid_environment_names(names) do

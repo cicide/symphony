@@ -5,6 +5,7 @@ defmodule SymphonyElixir.Linear.Client do
 
   require Logger
   alias SymphonyElixir.Config
+  alias SymphonyElixir.ControlPlane.SystemState
   alias SymphonyElixir.Tracker.Issue
 
   @issue_page_size 50
@@ -148,6 +149,7 @@ defmodule SymphonyElixir.Linear.Client do
       end)
 
     with {:ok, headers} <- graphql_headers(tracker_settings),
+         :ok <- SystemState.provider_request_allowed(),
          {:ok, %{status: 200, body: body}} <- request_fun.(payload, headers) do
       {:ok, body}
     else
@@ -388,6 +390,7 @@ defmodule SymphonyElixir.Linear.Client do
     Req.post(endpoint,
       headers: headers,
       json: payload,
+      receive_timeout: 30_000,
       connect_options: [timeout: 30_000]
     )
   end

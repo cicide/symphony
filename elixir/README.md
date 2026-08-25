@@ -1,7 +1,21 @@
 # Symphony Elixir
 
-This directory contains the current Elixir/OTP implementation of Symphony, based on
-[`SPEC.md`](../SPEC.md) at the repository root.
+This directory contains both the retained upstream Elixir/App-Server prototype
+and the PostgreSQL-backed local control-plane derivative.
+
+> [!IMPORTANT]
+> For this checkout, do not copy `WORKFLOW.md` or run the legacy `bin/symphony`
+> instructions below. They do not implement the local worker, recovery,
+> PostgreSQL, or approval boundaries. Operate the hardened edition only through
+> the [local runbook](../docs/local-control-plane-runbook.md), review its
+> [architecture decision](../docs/local-control-plane.md), and enroll unattended
+> execution through the [Windows worker](../worker/README.md). Starting,
+> stopping, restarting, or migrating that deployment requires the owner's
+> explicit approval.
+
+The remainder of this file documents the retained upstream-compatible legacy
+mode based on [`SPEC.md`](../SPEC.md). It remains useful for upstream tests and
+reference, but it is not a deployment path for the local edition.
 
 > [!WARNING]
 > Symphony Elixir is prototype software intended for evaluation only and is presented as-is.
@@ -11,7 +25,7 @@ This directory contains the current Elixir/OTP implementation of Symphony, based
 
 ![Symphony Elixir screenshot](../.github/media/elixir-screenshot.png)
 
-## How it works
+## Retained legacy mode: how it works
 
 1. Polls the configured tracker for candidate work (included adapters: Linear, GitHub Issues, Jira
    Cloud, Asana, and GitLab)
@@ -35,7 +49,7 @@ issue claimed and exposes it as blocked in the runtime state, JSON API, and dash
 entries are in memory only; restarting the orchestrator clears that blocked map, so any still-active
 tracker issue can become a dispatch candidate again after restart.
 
-## How to use it
+## Retained legacy mode: how to use it
 
 1. Make sure your codebase is set up to work well with agents: see
    [Harness engineering](https://openai.com/index/harness-engineering/).
@@ -48,9 +62,10 @@ tracker issue can become a dispatch candidate again after restart.
 5. Customize the copied `WORKFLOW.md` file for your project.
    - To get your project's slug, right-click the project and copy its URL. The slug is part of the
      URL.
-   - When creating a workflow based on this repo, note that it depends on non-standard Linear
-     issue statuses: "Rework", "Human Review", and "Merging". You can customize them in
-     Team Settings → Workflow in Linear.
+   - When creating a workflow based on this repo, note that it depends on the non-standard
+     Linear issue statuses "Rework" and "Human Review". `Merging` is recognized only as an
+     out-of-scope stop state; merge execution requires the owner's separately approved flow.
+     You can customize statuses in Team Settings → Workflow in Linear.
 6. Follow the instructions below to install the required runtime dependencies and start the service.
 
 ## Prerequisites
@@ -62,7 +77,9 @@ mise install
 mise exec -- elixir --version
 ```
 
-## Run
+## Run the retained legacy mode
+
+Do not use this command sequence for the hardened local edition.
 
 ```bash
 git clone https://github.com/openai/symphony

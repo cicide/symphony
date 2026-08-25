@@ -5,6 +5,7 @@ defmodule SymphonyElixir.GitHub.Client do
 
   require Logger
   alias SymphonyElixir.Config
+  alias SymphonyElixir.ControlPlane.SystemState
   alias SymphonyElixir.Tracker.Issue
 
   @default_api_url "https://api.github.com"
@@ -47,7 +48,8 @@ defmodule SymphonyElixir.GitHub.Client do
     tracker_settings = Keyword.get_lazy(opts, :tracker_settings, fn -> Config.settings!().tracker end)
     request_fun = Keyword.get(opts, :request_fun, &perform_request/5)
 
-    with {:ok, github_settings} <- settings(tracker_settings) do
+    with :ok <- SystemState.provider_request_allowed(),
+         {:ok, github_settings} <- settings(tracker_settings) do
       request_fun.(method, path, params, body, github_settings)
     end
   end
@@ -244,22 +246,24 @@ defmodule SymphonyElixir.GitHub.Client do
   defp parse_datetime(_value), do: nil
 
   defp request_with_settings(method, path, params, body, settings, request_fun, allow_not_found) do
-    case request_fun.(method, path, params, body, settings) do
-      {:ok, %{status: status, body: payload}} when status in 200..299 ->
-        {:ok, payload}
+    with :ok <- SystemState.provider_request_allowed() do
+      case request_fun.(method, path, params, body, settings) do
+        {:ok, %{status: status, body: payload}} when status in 200..299 ->
+          {:ok, payload}
 
-      {:ok, %{status: 404}} when allow_not_found ->
-        {:ok, :not_found}
+        {:ok, %{status: 404}} when allow_not_found ->
+          {:ok, :not_found}
 
-      {:ok, %{status: status}} when is_integer(status) ->
-        Logger.error("GitHub API request failed status=#{status} method=#{method} path=#{path}")
-        {:error, {:github_api_status, status}}
+        {:ok, %{status: status}} when is_integer(status) ->
+          Logger.error("GitHub API request failed status=#{status} method=#{method} path=#{path}")
+          {:error, {:github_api_status, status}}
 
-      {:error, reason} ->
-        {:error, reason}
+        {:error, reason} ->
+          {:error, reason}
 
-      _ ->
-        {:error, :github_unknown_payload}
+        _ ->
+          {:error, :github_unknown_payload}
+      end
     end
   end
 

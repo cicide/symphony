@@ -1,0 +1,89 @@
+# Optional HTTPS ingress for LAN/IPSec workers. This file is never included by
+# compose.yaml; explicitly including this overlay is the primary activation
+# gate. Normal lifecycle commands also select --profile remote-tls.
+
+services:
+  coordinator:
+    environment:
+      SYMPHONY_CHECK_ORIGINS: https://${SYMPHONY_TLS_HOST:?set the approved TLS hostname}
+      SYMPHONY_COOKIE_SECURE: "true"
+      SYMPHONY_PUBLIC_URL: https://${SYMPHONY_TLS_HOST:?set the approved TLS hostname}
+
+  tls-proxy:
+    # The tag is informational once the reviewed content digest is appended.
+    # Both inputs are mandatory so this overlay can never select a mutable or
+    # implicit proxy image.
+    image: ${SYMPHONY_TLS_PROXY_IMAGE:?set the reviewed Caddy 2 image}@sha256:${SYMPHONY_TLS_PROXY_IMAGE_SHA256:?set its reviewed 64-hex content digest}
+    pull_policy: missing
+    profiles: [remote-tls]
+    restart: unless-stopped
+    user: "65532:65532"
+    depends_on:
+      coordinator:
+        condition: service_healthy
+        restart: true
+    environment:
+      SYMPHONY_TLS_HOST: ${SYMPHONY_TLS_HOST:?set the approved TLS hostname}
+      SYMPHONY_UPSTREAM_PORT: ${SYMPHONY_PORT:-4000}
+      XDG_CONFIG_HOME: /config
+      XDG_DATA_HOME: /data
+    command:
+      - caddy
+      - run
+      - --config
+      - /etc/caddy/Caddyfile
+      - --adapter
+      - caddyfile
+    volumes:
+      - ./docker/Caddyfile.remote-tls:/etc/caddy/Caddyfile:ro
+    secrets:
+      - tls_certificate
+      - tls_private_key
+    ports:
+      # The preflight requires one exact, locally assigned, non-loopback IPv4
+      # address. Wildcard publication is rejected before rendering.
+      - "${SYMPHONY_TLS_BIND_ADDRESS:?set the approved LAN or VPN IPv4 address}:443:8443"
+    healthcheck:
+      test:
+        - CMD
+        - caddy
+        - validate
+        - --config
+        - /etc/caddy/Caddyfile
+        - --adapter
+        - caddyfile
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The reviewed official Caddy binary carries cap_net_bind_service as a file
+    # capability and Linux refuses to execute it when that capability is absent
+    # from the bounding set. Add back only that capability; the process remains
+    # nonroot and the container listener is still the unprivileged port 8443.
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,uid=65532,gid=65532,size=16m,mode=1777
+      - /config:rw,noexec,nosuid,nodev,uid=65532,gid=65532,size=16m,mode=0700
+      - /data:rw,noexec,nosuid,nodev,uid=65532,gid=65532,size=32m,mode=0700
+    cpus: ${SYMPHONY_TLS_PROXY_CPUS:-0.50}
+    mem_limit: ${SYMPHONY_TLS_PROXY_MEMORY_LIMIT:-256m}
+    pids_limit: 128
+    logging:
+      driver: local
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-10m}
+        max-file: ${DOCKER_LOG_MAX_FILES:-5}
+    networks:
+      - edge
+
+secrets:
+  tls_certificate:
+    file: ${SYMPHONY_TLS_CERTIFICATE_FILE:?set an absolute certificate-chain path outside the repository}
+  tls_private_key:
+    file: ${SYMPHONY_TLS_PRIVATE_KEY_FILE:?set an absolute private-key path outside the repository}

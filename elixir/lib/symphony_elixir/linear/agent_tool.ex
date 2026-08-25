@@ -3,6 +3,7 @@ defmodule SymphonyElixir.Linear.AgentTool do
   Provider-native Linear tool exposed to Codex app-server turns.
   """
 
+  alias SymphonyElixir.ControlPlane.SystemState
   alias SymphonyElixir.Linear.Client
 
   @linear_graphql_tool "linear_graphql"
@@ -58,6 +59,7 @@ defmodule SymphonyElixir.Linear.AgentTool do
     client_opts = Keyword.take(opts, [:tracker_settings])
 
     with {:ok, query, variables} <- normalize_linear_graphql_arguments(arguments),
+         :ok <- SystemState.provider_request_allowed(),
          {:ok, response} <- linear_client.(query, variables, client_opts) do
       graphql_response(response)
     else

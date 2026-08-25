@@ -1511,8 +1511,10 @@ defmodule SymphonyElixir.CoreTest do
     assert prompt =~ "This is an unattended orchestration session."
     assert prompt =~ "Only stop early for a true external blocker"
     assert prompt =~ "Do not include \"next steps for user\""
-    assert prompt =~ "open and follow `.codex/skills/land/SKILL.md`"
-    assert prompt =~ "Do not call `gh pr merge` directly"
+    assert prompt =~ "This is a retained upstream legacy workflow"
+    assert prompt =~ "workflow must never invoke it from tracker state"
+    assert prompt =~ "Do not invoke the `land` skill or call `gh pr merge` from this workflow"
+    assert prompt =~ "only the owner's separately authorized merge flow may proceed"
     assert prompt =~ "Follow-up context:"
     assert prompt =~ "follow-up attempt #2"
   end
